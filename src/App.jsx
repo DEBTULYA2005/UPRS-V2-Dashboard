@@ -295,7 +295,7 @@ function AuthPage({mode,onSuccess}){
       <input required type="password" minLength={register?10:1}
        value={form.password}
        onChange={e=>setForm({...form,password:e.target.value})}
-       placeholder="••••••••••"/>
+       placeholder="Your Password"/>
      </Field>
 
      {err&&<div className="alert error"><AlertCircle size={16}/>{err}</div>}
@@ -313,7 +313,7 @@ function AuthPage({mode,onSuccess}){
      </div>
 
      <small className="muted">
-      API base: {import.meta.env.VITE_UPRS_API_URL||'http://127.0.0.1:8000/api/v1'}
+      API base: {'Powerd by UPRS'||import.meta.env.VITE_UPRS_API_URL||'http://127.0.0.1:8000/api/v1'}
      </small>
     </form>
    </div>
