@@ -295,7 +295,7 @@ function AuthPage({mode,onSuccess}){
       <input required type="password" minLength={register?10:1}
        value={form.password}
        onChange={e=>setForm({...form,password:e.target.value})}
-       placeholder="Your Password"/>
+       placeholder="••••••••••"/>
      </Field>
 
      {err&&<div className="alert error"><AlertCircle size={16}/>{err}</div>}
@@ -313,7 +313,7 @@ function AuthPage({mode,onSuccess}){
      </div>
 
      <small className="muted">
-      API base: {'Powerd by UPRS'||import.meta.env.VITE_UPRS_API_URL||'http://127.0.0.1:8000/api/v1'}
+      API base: {import.meta.env.VITE_UPRS_API_URL||'http://127.0.0.1:8000/api/v1'}
      </small>
     </form>
    </div>
@@ -706,10 +706,16 @@ function Schemas({apps,activeApp}){
 function ContentPage({apps,activeApp}){
  const [app,setApp]=useAppData(apps,activeApp);
  const [items,setItems]=useState([]);
+ const [activeSchema,setActiveSchema]=useState(null);
+ const [metadataValues,setMetadataValues]=useState({});
  const [form,setForm]=useState({
   content_id:'',title:'',category:'',description:'',image_url:'',metadata:'{}'
  });
  const [msg,setMsg]=useState('');
+
+ const schemaAttributes=activeSchema?.attributes?.length
+  ? activeSchema.attributes
+  : (activeSchema?.definition?.attributes||[]);
 
  const load=()=>{
   if(app)
@@ -718,20 +724,55 @@ function ContentPage({apps,activeApp}){
     .catch(e=>setMsg(JSON.stringify(e.response?.data||e.message)));
  };
 
- // FIX: Do not return the Axios Promise from the useEffect callback.
+ // Load the selected application's published schema for the manual-entry form only.
+ useEffect(()=>{
+  if(!app){setActiveSchema(null);return;}
+  setActiveSchema(null);
+  setMetadataValues({});
+  api.get(`/applications/${app.id}/schemas/`)
+   .then(r=>setActiveSchema(r.data.find(s=>s.is_active)||null))
+   .catch(e=>setMsg(JSON.stringify(e.response?.data||e.message)));
+ },[app]);
+
+ // Keep the existing content catalogue loading behaviour unchanged.
  useEffect(()=>{
   load();
  },[app]);
+
+ const setMetadataValue=(key,value)=>{
+  setMetadataValues(current=>({...current,[key]:value}));
+ };
+
+ const buildMetadata=()=>{
+  const metadata=JSON.parse(form.metadata||'{}');
+  if(!metadata||Array.isArray(metadata)||typeof metadata!=='object'){
+   throw new Error('Custom metadata must be a JSON object.');
+  }
+  schemaAttributes.forEach(attr=>{
+   const key=attr.key;
+   if(!key || !Object.prototype.hasOwnProperty.call(metadataValues,key))return;
+   const raw=metadataValues[key];
+   if(raw===''||raw===null||raw===undefined){
+    delete metadata[key];
+    return;
+   }
+   const type=attr.data_type||attr.type||'text';
+   if(type==='number') metadata[key]=Number(raw);
+   else if(type==='boolean') metadata[key]=Boolean(raw);
+   else if(type==='list') metadata[key]=Array.isArray(raw)?raw:String(raw).split(',').map(v=>v.trim()).filter(Boolean);
+   else metadata[key]=raw;
+  });
+  return metadata;
+ };
 
  const save=async e=>{
   e.preventDefault();
   try{
    await api.post(`/applications/${app.id}/content/`,{
-    ...form,metadata:JSON.parse(form.metadata)
+    ...form,metadata:buildMetadata()
    });
-   setForm({
-    content_id:'',title:'',category:'',description:'',image_url:'',metadata:'{}'
-   });
+   setForm({content_id:'',title:'',category:'',description:'',image_url:'',metadata:'{}'});
+   setMetadataValues({});
    setMsg('Content added successfully.');
    load();
   }catch(e){
@@ -766,6 +807,32 @@ function ContentPage({apps,activeApp}){
   }
  };
 
+ const renderSchemaField=attr=>{
+  const key=attr.key;
+  const label=attr.label||key;
+  const type=attr.data_type||attr.type||'text';
+  const value=metadataValues[key]??(type==='boolean'?false:'');
+  const required=!!attr.required;
+  return (
+   <Field key={key} label={`${label}${required?' *':''}`}>
+    {type==='boolean'?
+     <label className="check">
+      <input type="checkbox" checked={!!value} onChange={e=>setMetadataValue(key,e.target.checked)}/>
+      {label}
+     </label>:
+     <input
+      type={type==='number'?'number':type==='date'?'date':'text'}
+      required={required}
+      value={Array.isArray(value)?value.join(', '):value}
+      onChange={e=>setMetadataValue(key,e.target.value)}
+      placeholder={type==='list'?'Enter values separated by commas':`Enter ${label.toLowerCase()}`}
+     />
+    }
+    {type==='list'&&<small className="muted">Enter multiple values separated by commas.</small>}
+   </Field>
+  );
+ };
+
  return (
   <>
    <PageTitle title="Content management"
@@ -777,6 +844,7 @@ function ContentPage({apps,activeApp}){
    <div className="content-grid">
     <section className="panel">
      <h3>Add content</h3>
+     <p className="muted">Enter the basic details, then fill in the fields configured for this application.</p>
 
      <form onSubmit={save}>
       <Field label="Content ID">
@@ -799,9 +867,25 @@ function ContentPage({apps,activeApp}){
        <input type="url" value={form.image_url} onChange={e=>setForm({...form,image_url:e.target.value})}/>
       </Field>
 
-      <Field label="Custom metadata (JSON)">
-       <textarea rows="5" className="code-input" value={form.metadata} onChange={e=>setForm({...form,metadata:e.target.value})}/>
-      </Field>
+      {schemaAttributes.length>0?(
+       <>
+        <div className="divider"/>
+        <h4>Additional fields for {app?.name||'this application'}</h4>
+        <p className="muted">These fields come from the application's active Schema Builder configuration.</p>
+        {schemaAttributes.map(renderSchemaField)}
+        <details>
+         <summary className="text-btn">Advanced: edit custom metadata JSON</summary>
+         <Field label="Custom metadata (JSON)">
+          <textarea rows="5" className="code-input" value={form.metadata} onChange={e=>setForm({...form,metadata:e.target.value})}/>
+         </Field>
+         <small className="muted">Values entered in the fields above take priority for matching schema keys.</small>
+        </details>
+       </>
+      ):(
+       <Field label="Custom metadata (JSON)">
+        <textarea rows="5" className="code-input" value={form.metadata} onChange={e=>setForm({...form,metadata:e.target.value})}/>
+       </Field>
+      )}
 
       <button className="btn btn-primary btn-full">Add content</button>
      </form>
