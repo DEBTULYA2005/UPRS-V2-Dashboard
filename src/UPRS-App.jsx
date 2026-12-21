@@ -313,7 +313,7 @@ function AuthPage({mode,onSuccess}){
      </div>
 
      <small className="muted">
-      API base: {import.meta.env.VITE_UPRS_API_URL||'http://127.0.0.1:8000/api/v1'}
+      Powerd by: {'UPRS-V2' || import.meta.env.VITE_UPRS_API_URL||'http://127.0.0.1:8000/api/v1'}
      </small>
     </form>
    </div>
